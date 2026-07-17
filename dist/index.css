@@ -1,69 +1,301 @@
-#projectTitle {
-    padding-left: 5vw;
+/* =========================================================================
+   Field Atlas theme
+   A cartographer's-desk aesthetic: chart-navy backdrops, brass hardware,
+   parchment cards, and a compass-rose signature mark. Built on top of the
+   original layout/positioning system (unchanged), which the game script
+   depends on for the map, timer, and score overlay transitions.
+   ========================================================================= */
+
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap');
+
+:root {
+    /* Palette */
+    --ink: #16232c;
+    --ink-deep: #0d161b;
+    --ink-line: rgba(244, 237, 224, 0.14);
+    --parchment: #f4ede0;
+    --parchment-dim: #e6d9bf;
+    --brass: #c08a3e;
+    --brass-light: #ddae68;
+    --compass-red: #bd4a30;
+    --sea: #3e7268;
+    --paper-text: #2b2316;
+    --ink-text: #f1ead9;
+
+    /* Type */
+    --font-display: 'Fraunces', Georgia, serif;
+    --font-body: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', 'Courier New', monospace;
+
+    --shadow-deep: 0 24px 48px -18px rgba(6, 12, 15, 0.6);
+    --shadow-card: 0 12px 32px -10px rgba(6, 12, 15, 0.45);
 }
 
-#navContainer {
-    z-index: 3;
+* {
+    box-sizing: border-box;
+}
+
+html {
+    margin: 0;
+    min-height: 100%;
+}
+
+body {
+    min-height: 100vh;
     width: 100vw;
-    height: 56px;
+    margin: 0;
+    font-family: var(--font-body);
+    color: var(--ink-text);
+    background-color: var(--ink);
+    background-image:
+        repeating-linear-gradient(0deg, var(--ink-line) 0, var(--ink-line) 1px, transparent 1px, transparent 96px),
+        repeating-linear-gradient(90deg, var(--ink-line) 0, var(--ink-line) 1px, transparent 1px, transparent 96px),
+        radial-gradient(ellipse at top, #1c2e39 0%, var(--ink) 60%);
+    background-attachment: fixed;
+}
+
+h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+}
+
+/* -------------------------------------------------------------------------
+   Top navigation — a brass-trimmed instrument strip
+   ------------------------------------------------------------------------- */
+
+#navContainer {
+    z-index: 5;
+    width: 100vw;
+    height: 60px;
     position: fixed;
-    
+    box-shadow: var(--shadow-deep);
+}
+
+#topNav {
+    height: 60px;
+    background-color: var(--ink-deep) !important;
+    border-bottom: 2px solid var(--brass);
+}
+
+#projectTitle {
+    padding-left: 5vw;
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: var(--parchment) !important;
+    display: flex;
+    align-items: center;
+}
+
+#projectTitle img {
+    filter: drop-shadow(0 0 4px rgba(192, 138, 62, 0.6));
 }
 
 #navbar-items {
     margin-left: 2vw;
 }
 
+#navbar-items .nav-link {
+    font-family: var(--font-body);
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.09em;
+    color: var(--parchment-dim) !important;
+    padding: 0.5rem 1rem !important;
+    border-radius: 999px;
+    transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+#navbar-items .nav-link:hover {
+    color: var(--ink-deep) !important;
+    background-color: var(--brass-light);
+}
+
 #signOutLink {
     display: none;
-
+    color: var(--compass-red) !important;
 }
 
-body {
-    height: 100vh;
-    width: 100vw;
-    margin: auto;
-    background-color: rgba(190, 189, 189, 1);
+#signOutLink:hover {
+    background-color: var(--compass-red) !important;
+    color: var(--parchment) !important;
 }
 
-#authContainer {
+/* -------------------------------------------------------------------------
+   Shared "dossier card" surface — used by auth and game-mode panels
+   ------------------------------------------------------------------------- */
+
+#authContainer,
+#game-mode-form {
+    display: flex;
     flex-direction: column;
-    row-gap: 5vh;
+    row-gap: 4vh;
     position: relative;
-    top: 15vh;
-    height: 75vh;
-    width: 70vw;
-    background-color: rgba(217, 217, 217, 1);
+    top: 14vh;
+    max-height: 78vh;
+    width: min(480px, 88vw);
+    background-color: var(--parchment);
+    color: var(--paper-text);
     margin: auto;
-}
-
-#authContainer > h1 {
-    padding: 5vw;
-}
-
-#authContainer > div {
-    
-    padding: 3vh;
+    padding-bottom: 2rem;
+    border-radius: 18px;
+    border: 1px solid var(--brass);
+    box-shadow: var(--shadow-card), inset 0 0 0 6px rgba(192, 138, 62, 0.12);
+    overflow-y: auto;
 }
 
 #game-mode-form {
     display: none;
-    flex-direction: column;
-    row-gap: 5vh;
-    position: relative;
-    top: 15vh;
-    height: 75vh;
-    width: 70vw;
-    background-color: rgba(217, 217, 217, 1);
-    margin: auto;
+    width: min(560px, 90vw);
+    row-gap: 3vh;
 }
 
+#authContainer > h1,
 #game-mode-form > h1 {
-    padding: 5vh;
+    padding: 2.4rem 2.4rem 0;
+    margin: 0;
+    font-size: 1.7rem;
+    text-align: center;
+    color: var(--ink);
+}
+
+#authContainer > h1::after,
+#game-mode-form > h1::after {
+    content: '';
+    display: block;
+    width: 56px;
+    height: 3px;
+    margin: 1.1rem auto 0;
+    background-color: var(--compass-red);
+    border-radius: 2px;
+}
+
+#authContainer > div {
+    padding: 0 2.4rem;
+}
+
+#authContainer .form-outline {
+    margin-bottom: 1rem;
+}
+
+#authContainer .form-control {
+    font-family: var(--font-body);
+    background-color: transparent;
+    border: none;
+    border-bottom: 2px solid var(--parchment-dim);
+    border-radius: 0;
+    padding: 0.65rem 0.25rem;
+    color: var(--paper-text);
+}
+
+#authContainer .form-control:focus {
+    box-shadow: none;
+    border-bottom-color: var(--compass-red);
+}
+
+#authContainer .form-control::placeholder {
+    color: rgba(43, 35, 22, 0.5);
+    font-style: italic;
+}
+
+/* -------------------------------------------------------------------------
+   Buttons — brass hardware, one accent per intent
+   ------------------------------------------------------------------------- */
+
+.btn {
+    font-family: var(--font-body);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    border-radius: 999px;
+    border: none;
+    transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.btn:active {
+    transform: translateY(1px);
+}
+
+#sign-in-button.btn,
+#authContainer .btn-success {
+    background-color: var(--brass);
+    color: var(--ink-deep);
+}
+
+#sign-in-button.btn:hover,
+#authContainer .btn-success:hover {
+    background-color: var(--brass-light);
+}
+
+#register-button.btn {
+    background-color: transparent;
+    color: var(--ink);
+    box-shadow: inset 0 0 0 2px var(--brass);
+}
+
+#register-button.btn:hover {
+    background-color: rgba(192, 138, 62, 0.12);
 }
 
 #solo-difficulty, #multiplayer-modes {
-    padding: 5vh;
+    padding: 0 2.4rem 0.5rem;
+}
+
+#solo-difficulty {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.75rem;
+}
+
+#solo-difficulty .btn {
+    flex: 1 1 140px;
+    padding: 0.9rem 1rem;
+    color: var(--parchment);
+    box-shadow: var(--shadow-card);
+}
+
+#normal-diff {
+    background-color: var(--sea) !important;
+}
+
+#normal-diff:hover {
+    background-color: #4c8d81 !important;
+}
+
+#hard-diff {
+    background-color: var(--brass) !important;
+    color: var(--ink-deep) !important;
+}
+
+#hard-diff:hover {
+    background-color: var(--brass-light) !important;
+}
+
+#expert-diff {
+    background-color: var(--compass-red) !important;
+}
+
+#expert-diff:hover {
+    background-color: #d15a3d !important;
+}
+
+#game-mode-form h2 {
+    font-size: 1.05rem;
+    text-transform: uppercase;
+    letter-spacing: 0.18em;
+    color: var(--ink);
+    opacity: 0.65;
+}
+
+/* -------------------------------------------------------------------------
+   Game surface — panorama, guessing map, timer, guess control
+   ------------------------------------------------------------------------- */
+
+#game-container {
+    position: relative;
 }
 
 #pano {
@@ -73,6 +305,7 @@ body {
     width: 100vw;
     position: relative;
     justify-content: center;
+    background-color: var(--ink-deep);
 }
 
 #map {
@@ -83,8 +316,40 @@ body {
     z-index: 3;
     bottom: 0;
     right: 60px;
-    border: solid green;
-    border-radius: 40px;
+    border: 3px solid var(--brass);
+    border-radius: 16px;
+    box-shadow: var(--shadow-deep);
+    transition: height 0.3s ease, width 0.3s ease, right 0.3s ease;
+}
+
+#map.expanded {
+    height: 80vh;
+    width: 70vw;
+    right: 15vw;
+}
+
+#expand-map-button {
+    display: none;
+    position: absolute;
+    z-index: 4;
+    bottom: calc(30vh + 12px);
+    right: 60px;
+    font-size: 0.78rem;
+    padding: 0.35rem 0.85rem;
+    background-color: var(--ink-deep);
+    color: var(--parchment);
+    box-shadow: inset 0 0 0 1px var(--brass);
+    transition: bottom 0.3s ease, right 0.3s ease, background-color 0.15s ease;
+}
+
+#expand-map-button:hover {
+    background-color: var(--brass);
+    color: var(--ink-deep);
+}
+
+#map.expanded + #expand-map-button {
+    bottom: calc(80vh + 12px);
+    right: 15vw;
 }
 
 #guess-button {
@@ -93,118 +358,260 @@ body {
     position: absolute;
     right: 90px;
     bottom: 35vh;
+    padding: 0.7rem 1.6rem;
+    background-color: var(--compass-red) !important;
+    color: var(--parchment);
+    box-shadow: var(--shadow-deep);
+    transition: bottom 0.3s ease, right 0.3s ease, background-color 0.15s ease;
+}
+
+#guess-button:hover {
+    background-color: #d15a3d !important;
+}
+
+#map.expanded ~ #guess-button {
+    right: calc(15vw + 30px);
+    bottom: calc(80vh + 5vh);
 }
 
 #timer {
     display: none;
     position: relative;
-    width: 200px;
-    height: 7vh;
-    line-height: 6vh;
-    top: 10vh;
+    width: 128px;
+    height: 6vh;
+    min-height: 44px;
+    line-height: normal;
+    top: 76px;
     z-index: 3;
-    border-radius: 40px;
+    border-radius: 999px;
+    align-items: center;
     text-align: center;
-    font-weight: bold;
     justify-content: center;
-    border: dotted black;
-    background-color: rgba(104, 104, 104, 0.5);
+    border: 2px solid var(--brass);
+    background-color: rgba(13, 22, 27, 0.82);
+    margin: 0 auto;
+    box-shadow: var(--shadow-card);
 }
 
 #time-remaining {
-    color: white;
-    font-size: 2rem;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: var(--parchment);
+    font-family: var(--font-mono);
+    font-size: 1.4rem;
+    font-weight: 700;
+    margin: 0;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
 }
+
+/* -------------------------------------------------------------------------
+   Score overlay — a stamped travel document
+   ------------------------------------------------------------------------- */
 
 #score-overlay {
     display: none;
     flex-direction: column;
-    row-gap: 5vh;
+    row-gap: 2vh;
     text-align: center;
     justify-content: center;
     position: relative;
     padding: 3vw;
     height: 75vh;
-    width: 70vw;
-    font-size: 1.5rem;
-    font-weight: bold;
+    width: min(560px, 88vw);
+    font-family: var(--font-body);
+    font-size: 1.15rem;
+    font-weight: 600;
+    color: var(--paper-text);
     z-index: 3;
-    background-color: rgba(217, 217, 217, 0.9);
+    background-color: var(--parchment);
     margin: auto;
-    border-radius: 40px;
+    border-radius: 20px;
+    border: 1px solid var(--brass);
+    box-shadow: var(--shadow-deep);
+}
+
+#round-score {
+    font-family: var(--font-display);
+    font-size: 1.4rem;
+}
+
+#round-score span,
+#distance span {
+    font-family: var(--font-mono);
+    color: var(--compass-red);
+}
+
+#distance {
+    font-weight: 500;
+    opacity: 0.85;
 }
 
 #play-again {
     display: none;
     margin: auto;
-    margin-top: 40vh;
-    padding: 2rem;
+    margin-top: 4vh;
+    padding: 0.85rem 2.2rem;
+    background-color: var(--sea) !important;
+    color: var(--parchment);
 }
+
+#play-again:hover {
+    background-color: #4c8d81 !important;
+}
+
+/* -------------------------------------------------------------------------
+   Leaderboard
+   ------------------------------------------------------------------------- */
 
 #leaderboardSection {
     display: none;
     position: absolute;
-    top: 56px;
+    top: 60px;
     left: 0;
     right: 0;
     bottom: 0;
     z-index: 2;
-    background-color: rgba(76, 112, 154, 1);
+    overflow-y: auto;
+    background-color: var(--ink);
 }
 
 #leaderboardTitle {
-    padding: 5vw;
+    padding: 4vw 5vw 1vw;
     width: 100vw;
-    height: 10vh;
-    margin-bottom: 5vw;
+    margin-bottom: 2vw;
+    text-align: center;
+}
+
+#leaderboardTitle h1 {
+    color: var(--parchment);
+}
+
+#leaderboardTitle h2 {
+    color: var(--brass-light);
+    font-size: 1.1rem;
+    text-transform: uppercase;
+    letter-spacing: 0.18em;
 }
 
 .leaderboardText {
-    color: white;
+    color: var(--parchment);
 }
 
 #leaderboardContainer {
     display: flex;
     flex-direction: row;
     justify-content: center;
+    gap: 10vw;
+    padding-bottom: 4vh;
 }
 
 @media (max-width: 768px) {
     #leaderboardContainer {
         flex-direction: column;
+        align-items: center;
     }
 }
 
 #topScoresLeaderboard, #accumulatedScoresLeaderboard {
-    padding: 5vw;
+    padding: 2vw 2.5vw;
+    width: min(670px, 100vw);
+    background-color: var(--parchment);
+    border-radius: 14px;
+    border: 1px solid var(--brass);
+    box-shadow: var(--shadow-card);
 }
+
+#topScoresLeaderboard h2,
+#accumulatedScoresLeaderboard h2 {
+    color: var(--ink) !important;
+    font-size: 1.15rem;
+    border-bottom: 2px solid var(--compass-red);
+    padding-bottom: 0.6rem;
+}
+
+.leaderboard .table {
+    color: var(--paper-text);
+    margin-bottom: 0;
+}
+
+.leaderboard .table th {
+    font-family: var(--font-body);
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--ink);
+    opacity: 0.6;
+    border-bottom-color: var(--brass);
+}
+
+.leaderboard .table td {
+    font-family: var(--font-mono);
+    border-color: var(--parchment-dim);
+}
+
+/* -------------------------------------------------------------------------
+   About
+   ------------------------------------------------------------------------- */
 
 #aboutSection {
     display: none;
     position: absolute;
-    top: 56px;
+    top: 60px;
     left: 0;
     right: 0;
     bottom: 0;
     z-index: 2;
-    background-color: rgba(76, 112, 154, 1);
+    overflow-y: auto;
+    background-color: var(--ink);
 }
 
 #aboutTitle {
-    padding-top: 8vh;
+    padding-top: 6vh;
     text-align: center;
-    color: white;
-    text-decoration: underline;
+    color: var(--parchment);
+}
+
+#aboutTitle h1::after {
+    content: '';
+    display: block;
+    width: 64px;
+    height: 3px;
+    margin: 1rem auto 0;
+    background-color: var(--brass);
+    border-radius: 2px;
 }
 
 p > a {
-    color: lightgreen;
+    color: var(--brass-light);
+    text-decoration: underline;
+    text-underline-offset: 2px;
 }
 
 #aboutBody {
-    padding: 3vw;
-    font-size: 1.2rem;
-    color: white;
-    background-color: rgba(76, 112, 154, 1);
-    
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 3vw 3vw 6vh;
+    font-size: 1.05rem;
+    line-height: 1.6;
+    color: var(--parchment-dim);
+    background-color: transparent;
+}
+
+#aboutBody h2 {
+    color: var(--parchment);
+    margin-top: 2rem;
+}
+
+#aboutBody h4 {
+    color: var(--brass-light);
+    font-size: 1rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+}
+
+#aboutBody ul {
+    padding-left: 1.2rem;
 }

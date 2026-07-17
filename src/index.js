@@ -7,7 +7,10 @@ import {
   getDatabase, ref, set, get,
 } from 'firebase/database';
 
-// Web app's Firebase configuration
+/* ==========================================================================
+   Firebase setup
+   ========================================================================== */
+
 const firebaseConfig = {
   apiKey: 'AIzaSyD_UQT0nGeyyH6FeLdp9DhdjlfJfOK2m28',
   authDomain: 'robust-tracker-399622.firebaseapp.com',
@@ -18,56 +21,121 @@ const firebaseConfig = {
   databaseURL: 'https://robust-tracker-399622-default-rtdb.firebaseio.com',
 };
 
-// Initialize Firebase, auth, and the database
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getDatabase(app);
 
-// Local uid variable
+// Set once a user signs in or registers; cleared on sign-out.
 let uid;
 
-// Sign in form submitTypeInput holds value of submitted method (sign in / register)
+/* ==========================================================================
+   DOM references
+   ========================================================================== */
+
 const submitTypeInput = document.getElementById('submit-type');
+const signInForm = document.getElementById('sign-in-form');
+const signOutLink = document.getElementById('signOutLink');
 
-// Set submitTypeInput's value when sign-in-button is clicked
-document.getElementById('sign-in-button').addEventListener('click', () => {
-  submitTypeInput.value = 'sign-in';
-});
+const gameModeForm = document.getElementById('game-mode-form');
+const gameModeTypeInput = document.getElementById('mode-type');
+const normalDiffButton = document.getElementById('normal-diff');
+const hardDiffButton = document.getElementById('hard-diff');
+const expertDiffButton = document.getElementById('expert-diff');
 
-// Set submitTypeInput's value when register-button is clicked
-document.getElementById('register-button').addEventListener('click', () => {
-  submitTypeInput.value = 'register';
-});
+const gameContainer = document.getElementById('game-container');
+const originalMap = document.getElementById('map');
+const mapDiv = document.getElementById('map');
+const panoramaDiv = document.getElementById('pano');
+const expandMapButton = document.getElementById('expand-map-button');
+const guessButton = document.getElementById('guess-button');
+const scoreOverlay = document.getElementById('score-overlay');
+const roundScoreP = document.getElementById('round-score');
+const distanceP = document.getElementById('distance');
+const playAgainButton = document.getElementById('play-again');
 
-// Declaration of street view service, map, panorama, guessMarker & locationMarker variables.
-let sv;
-let map;
-let panorama;
+const timer = document.getElementById('timer');
+const timeRemaining = document.getElementById('time-remaining');
+
+const leaderboardLink = document.getElementById('leaderboardLink');
+const leaderboardSection = document.getElementById('leaderboardSection');
+const aboutSection = document.getElementById('aboutSection');
+const aboutLink = document.getElementById('aboutLink');
+const projectTitleLink = document.getElementById('projectTitle');
+
+/* ==========================================================================
+   Google Maps state
+   ========================================================================== */
+
+let sv; // StreetViewService
+let map; // Guessing map
+let panorama; // Street View panorama
 let guessMarker;
 let locationMarker;
+let line; // Guess-to-actual polyline drawn after each round
 
-// The actual LatLng values for the location after processSVData is called
+// Actual location coordinates for the current round (set once Street View resolves)
 let newLat;
 let newLng;
 
-// The guess LatLng values given by the user
+// The player's guess coordinates for the current round
 let guessLat;
 let guessLng;
 
-// Line variable used for the map after a guess was made
-let line;
+let intervalId; // Round countdown interval
+let mapExpanded = false;
 
-// Update user's score
+const MAX_ROUNDS = 5;
+const ROUND_INTERMISSION_MS = 5000;
+
+// The guessing map's untouched layout, captured on load so it can be restored
+// after being temporarily repositioned into the score overlay.
+const initialPosition = {
+  position: originalMap.style.position,
+  top: originalMap.style.top,
+  left: originalMap.style.left,
+  transform: originalMap.style.transform,
+  bottom: originalMap.style.bottom,
+  right: originalMap.style.right,
+};
+
+/* ==========================================================================
+   Scoring
+   ========================================================================== */
+
+/**
+ * Exponential decay so a close guess is rewarded far more than a linear
+ * curve would, while distant guesses still land above zero.
+ */
+function calculateScore(distance) {
+  const maxScore = 5000;
+  const scale = 2000; // lower = harsher distance penalty, higher = more forgiving
+  const score = maxScore * Math.exp(-distance / scale);
+  return Math.max(0, Math.round(score));
+}
+
+function toRadians(angle) {
+  return angle * (Math.PI / 180);
+}
+
+/** Great-circle distance between two coordinates, in kilometers. */
+function haversineDistance(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = toRadians(lat2 - lat1);
+  const dLon = toRadians(lon2 - lon1);
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(toRadians(lat1))
+    * Math.cos(toRadians(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+/** Persists a completed game's score to the leaderboard. */
 async function updateUserScore(score) {
-  // References to the database
   const topScoreRef = ref(db, `leaderboard/${uid}/topScore`);
   const accumulatedScoreRef = ref(db, `leaderboard/${uid}/accumulatedScore`);
 
-  // Initialize local user score variables
   let topScore;
   let accumulatedScore;
 
-  // Retrieve the user's topScore and accumulatedScore
   await get(topScoreRef).then((snapshot) => {
     topScore = snapshot.val();
   });
@@ -75,78 +143,35 @@ async function updateUserScore(score) {
     accumulatedScore = snapshot.val();
   });
 
-  // If the user's score for this game is greater than the user's topScore, update topScore
   if (score > topScore) {
     set(topScoreRef, score);
   }
-  // Update user's accumulatedScore
-  const newScore = accumulatedScore + score;
-  set(accumulatedScoreRef, newScore);
+  set(accumulatedScoreRef, accumulatedScore + score);
 }
 
-// Calculate the score given the distance from the location
-function calculateScore(distance) {
-  const maxScore = 5000;
-  const maxDistance = 5000;
+/* ==========================================================================
+   Timer
+   ========================================================================== */
 
-  // Use a linear function for scoring based on maxScore & maxDistance
-  const score = maxScore * (1 - distance / maxDistance);
-  return Math.max(0, Math.round(score));
-}
-
-// Helper function for haversine distance
-function toRadians(angle) {
-  return angle * (Math.PI / 180);
-}
-
-// Haversine distance function returns the distance of the guess to the actual location
-function haversineDistance(lat1, lon1, lat2, lon2) {
-  const R = 6371; // Earth's radius in kilometers
-  const dLat = toRadians(lat2 - lat1);
-  const dLon = toRadians(lon2 - lon1);
-  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(toRadians(lat1))
-   * Math.cos(toRadians(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  const d = R * c;
-  return d;
-}
-
-// Guessing button
-const guessButton = document.getElementById('guess-button');
-
-// Score overlay
-const scoreOverlay = document.getElementById('score-overlay');
-
-// Timer elements
-const timer = document.getElementById('timer');
-const timeRemaining = document.getElementById('time-remaining');
-let intervalId;
-
-// Timer function displays the time left
 function startTimer(roundDuration, onEnd) {
   let time = roundDuration;
-  let minutes;
-  let seconds;
 
   intervalId = setInterval(() => {
-    minutes = parseInt(time / 60, 10);
-    seconds = parseInt(time % 60, 10);
+    let minutes = parseInt(time / 60, 10);
+    let seconds = parseInt(time % 60, 10);
 
     minutes = minutes < 10 ? `0${minutes}` : minutes;
     seconds = seconds < 10 ? `0${seconds}` : seconds;
-
     timeRemaining.innerHTML = `${minutes}:${seconds}`;
 
     if (time <= 0) {
       clearInterval(intervalId);
-      // Call the callback function once time runs out
       onEnd();
     }
     time -= 1;
   }, 1000);
 }
 
-// Function stops the timer
 function stopTimer() {
   if (intervalId !== undefined) {
     clearInterval(intervalId);
@@ -154,43 +179,210 @@ function stopTimer() {
   }
 }
 
-// Places a marker on the guessing map when clicked
+/* ==========================================================================
+   Guessing map
+   ========================================================================== */
+
+/** Places (or replaces) the player's guess marker and reveals the guess button. */
 function placeGuessMarker(latLng) {
-  // Display the guess button
   if (guessButton.style.display !== 'block') {
     guessButton.style.display = 'block';
   }
-  // If a marker has been placed already, get rid of it.
   if (guessMarker !== undefined) {
     guessMarker.setMap(null);
     guessMarker = undefined;
   }
-  // Place a new marker on the guessing map at the location of the click
   // eslint-disable-next-line no-undef
   guessMarker = new google.maps.Marker({
     position: latLng,
     map,
     icon: 'icons/map-marker.png',
   });
-  // Set the new guess latitude and longitude values
   guessLat = latLng.lat();
   guessLng = latLng.lng();
 }
 
-// Callback function for Google maps API
+function resetMap() {
+  map.setCenter({ lat: 0, lng: 0 });
+  map.setZoom(1);
+}
+
+/** Collapses the guessing map back to its normal size and resets the toggle label. */
+function resetMapSize() {
+  mapExpanded = false;
+  mapDiv.classList.remove('expanded');
+  expandMapButton.textContent = '⤢ Expand Map';
+}
+
+/** Toggles the guessing map between its normal size and an expanded size. */
+function toggleMapSize() {
+  mapExpanded = !mapExpanded;
+  mapDiv.classList.toggle('expanded', mapExpanded);
+  expandMapButton.textContent = mapExpanded ? '⤡ Shrink Map' : '⤢ Expand Map';
+  // Give the CSS transition time to finish, then let Google Maps recalculate its tiles
+  setTimeout(() => {
+    // eslint-disable-next-line no-undef
+    google.maps.event.trigger(map, 'resize');
+  }, 300);
+}
+expandMapButton.addEventListener('click', toggleMapSize);
+
+/** Restores the guessing map to its original slot in the game container. */
+function returnMapToGameContainer() {
+  gameContainer.appendChild(originalMap);
+  originalMap.style.position = initialPosition.position;
+  originalMap.style.top = initialPosition.top;
+  originalMap.style.left = initialPosition.left;
+  originalMap.style.transform = initialPosition.transform;
+  originalMap.style.bottom = initialPosition.bottom;
+  originalMap.style.right = initialPosition.right;
+}
+
+/** Draws the dashed guess-to-actual line once a round has been scored. */
+function createLine(lat1, lon1, lat2, lon2) {
+  const lineSymbol = {
+    path: 'M 0, -1 0,1',
+    strokeOpacity: 1,
+    scale: 4,
+  };
+  // eslint-disable-next-line no-undef
+  line = new google.maps.Polyline({
+    path: [{ lat: lat1, lng: lon1 }, { lat: lat2, lng: lon2 }],
+    strokeColor: 'purple',
+    strokeOpacity: 0,
+    icons: [{ icon: lineSymbol, offset: '0', repeat: '20px' }],
+    map,
+  });
+  line.setMap(map);
+}
+
+/**
+ * Moves the guessing map into the score overlay, drops a marker on the
+ * actual location, and pans to it. Used at the end of every round,
+ * regardless of whether the player guessed in time.
+ */
+function revealActualLocation(location, topPercent) {
+  scoreOverlay.appendChild(originalMap);
+  originalMap.style.position = 'absolute';
+  originalMap.style.top = topPercent;
+  originalMap.style.left = '50%';
+  originalMap.style.transform = 'translate(-50%, -50%)';
+
+  // eslint-disable-next-line no-undef
+  locationMarker = new google.maps.Marker({ position: location, map });
+  map.panTo(locationMarker.position);
+}
+
+/* ==========================================================================
+   Random location generation
+   ========================================================================== */
+
+/** Reverse-geocodes a point; a populated address is a reasonable proxy for "on land". */
+async function isLandLocation(lat, lng) {
+  const apiKey = 'AIzaSyD_UQT0nGeyyH6FeLdp9DhdjlfJfOK2m28';
+  const response = await fetch(
+    `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${apiKey}`,
+  );
+  const data = await response.json();
+  return data.results.length > 0 && (data.results[0].address_components.length > 1);
+}
+
+// Rough land-heavy bounding boxes, used to bias random sampling away from open ocean
+const CONTINENT_BOUNDS = [
+  {
+    name: 'North America', minLat: 25, maxLat: 60, minLng: -125, maxLng: -70,
+  },
+  {
+    name: 'South America', minLat: -55, maxLat: 10, minLng: -80, maxLng: -35,
+  },
+  {
+    name: 'Europe', minLat: 36, maxLat: 70, minLng: -10, maxLng: 40,
+  },
+  {
+    name: 'Africa', minLat: -35, maxLat: 37, minLng: -15, maxLng: 50,
+  },
+  {
+    name: 'Asia', minLat: 5, maxLat: 70, minLng: 40, maxLng: 150,
+  },
+  {
+    name: 'Australia', minLat: -40, maxLat: -10, minLng: 113, maxLng: 153,
+  },
+];
+
+// Guaranteed-land fallback points, used only if repeated sampling fails
+const FALLBACK_LOCATIONS = [
+  { lat: 48.8566, lng: 2.3522 }, // Paris
+  { lat: 35.6762, lng: 139.6503 }, // Tokyo
+  { lat: -33.8688, lng: 151.2093 }, // Sydney
+  { lat: 40.7128, lng: -74.006 }, // New York
+  { lat: -22.9068, lng: -43.1729 }, // Rio de Janeiro
+  { lat: 1.3521, lng: 103.8198 }, // Singapore
+  { lat: 51.5072, lng: -0.1276 }, // London
+  { lat: -1.2921, lng: 36.8219 }, // Nairobi
+];
+
+/**
+ * Samples within land-heavy continent boxes (instead of the whole globe) and
+ * caps retries so this can never hang indefinitely over open ocean.
+ */
+async function getRandomLocation() {
+  const MAX_ATTEMPTS = 15;
+
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+    const bounds = CONTINENT_BOUNDS[Math.floor(Math.random() * CONTINENT_BOUNDS.length)];
+    const randomLat = Math.random() * (bounds.maxLat - bounds.minLat) + bounds.minLat;
+    const randomLng = Math.random() * (bounds.maxLng - bounds.minLng) + bounds.minLng;
+
+    // eslint-disable-next-line no-await-in-loop
+    if (await isLandLocation(randomLat, randomLng)) {
+      // eslint-disable-next-line no-undef
+      return new google.maps.LatLng(randomLat, randomLng);
+    }
+  }
+
+  // eslint-disable-next-line no-console
+  console.warn(`No land found after ${MAX_ATTEMPTS} attempts, using a fallback location`);
+  const fallback = FALLBACK_LOCATIONS[Math.floor(Math.random() * FALLBACK_LOCATIONS.length)];
+  // eslint-disable-next-line no-undef
+  return new google.maps.LatLng(fallback.lat, fallback.lng);
+}
+
+/** Resolves a Street View panorama near a location, widening the search radius as needed. */
+async function processSVData(loc, rad) {
+  return new Promise((resolve, reject) => {
+    sv.getPanorama({ location: loc, radius: rad }, async (data, status) => {
+      // eslint-disable-next-line no-undef
+      if (status === google.maps.StreetViewStatus.ZERO_RESULTS) {
+        resolve(await processSVData(loc, rad * 10));
+      // eslint-disable-next-line no-undef
+      } else if (status === google.maps.StreetViewStatus.OK) {
+        const newLatLng = data.location.latLng;
+        newLat = newLatLng.lat();
+        newLng = newLatLng.lng();
+        panorama.setPano(data.location.pano);
+        panorama.setPov({ heading: 270, pitch: 0 });
+        panorama.setVisible(true);
+        resolve({ newLat, newLng });
+      } else {
+        // eslint-disable-next-line no-console
+        console.error('Error getting panoramic street view');
+        reject(new Error('Error getting panoramic street view'));
+      }
+    });
+  });
+}
+
+/* ==========================================================================
+   Google Maps bootstrap
+   ========================================================================== */
+
 async function initialize() {
   // eslint-disable-next-line no-undef
   sv = new google.maps.StreetViewService();
   // eslint-disable-next-line no-undef
-  panorama = new google.maps.StreetViewPanorama(
-    document.getElementById('pano'),
-  );
-  // Disable the road names that are displayed in the panoramic street view by default
-  panorama.setOptions({
-    showRoadLabels: false,
-    addressControl: false,
-  });
-  // Set up the guessing map
+  panorama = new google.maps.StreetViewPanorama(document.getElementById('pano'));
+  panorama.setOptions({ showRoadLabels: false, addressControl: false });
+
   // eslint-disable-next-line no-undef
   map = new google.maps.Map(document.getElementById('map'), {
     center: { lat: 0, lng: 0 },
@@ -203,148 +395,58 @@ async function initialize() {
 }
 window.initialize = initialize;
 
-// Check if the randomly generated location is on land, returns a boolean
-async function isLandLocation(lat, lng) {
-  // Call Google's reverse geocoding API and check the response for the given location
-  const apiKey = 'AIzaSyD_UQT0nGeyyH6FeLdp9DhdjlfJfOK2m28';
-  const response = await fetch(
-    `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${apiKey}`,
-  );
-  const data = await response.json();
-  // A response with length > 0 and address_components length > 1 is typically on land
-  const isLand = data.results.length > 0 && (data.results[0].address_components.length > 1);
-  return isLand;
-}
-
-// Generates a random set of coordinates that are on land and creates a LatLng location
-async function getRandomLocation() {
-  const minLat = -90; // Minimum latitude
-  const maxLat = 90; // Maximum latitude
-  const minLng = -180; // Minimum longitude
-  const maxLng = 180; // Maximum longitude
-  let randomLat;
-  let randomLng;
-  // Keep generating a location that until it is on land
-  do {
-    randomLat = Math.random() * (maxLat - minLat) + minLat;
-    randomLng = Math.random() * (maxLng - minLng) + minLng;
-  // eslint-disable-next-line no-await-in-loop
-  } while (!(await isLandLocation(randomLat, randomLng)));
-  // eslint-disable-next-line no-undef
-  const location = await new google.maps.LatLng(randomLat, randomLng);
-  return location;
-}
-
-// Find a panorama given a LatLng object and a search radius
-async function processSVData(loc, rad) {
-  return new Promise((resolve, reject) => {
-    sv.getPanorama({ location: loc, radius: rad }, async (data, status) => {
-      // eslint-disable-next-line no-undef
-      if (status === google.maps.StreetViewStatus.ZERO_RESULTS) {
-        // If there are no panoramic street views at this spot, retry with a higher radius
-        resolve(await processSVData(loc, rad * 10));
-      // eslint-disable-next-line no-undef
-      } else if (status === google.maps.StreetViewStatus.OK) {
-        // A panoramic street view was found, create the panorama & send the updated coordinates
-        const newLatLng = data.location.latLng;
-        newLat = newLatLng.lat();
-        newLng = newLatLng.lng();
-        panorama.setPano(data.location.pano);
-        panorama.setPov({
-          heading: 270,
-          pitch: 0,
-        });
-        panorama.setVisible(true);
-        resolve({ newLat, newLng });
-      } else {
-        // eslint-disable-next-line no-console
-        console.error('Error getting panoramic street view');
-        reject(new Error('Error getting panoramic street view'));
-      }
-    });
-  });
-}
-
-// Initialize MAX_ROUNDS
-const MAX_ROUNDS = 5;
-
-// Initialize roundScore
-let roundScore;
-
-// Get the elements from the page
-const roundScoreP = document.getElementById('round-score');
-const distanceP = document.getElementById('distance');
-const gameContainer = document.getElementById('game-container');
-const originalMap = document.getElementById('map');
-const mapDiv = document.getElementById('map');
-const panoramaDiv = document.getElementById('pano');
-const playAgainButton = document.getElementById('play-again');
-
-// Store the initial layout of the map for rearranging later
-const initialPosition = {
-  position: originalMap.style.position,
-  top: originalMap.style.top,
-  left: originalMap.style.left,
-  transform: originalMap.style.transform,
-  bottom: originalMap.style.bottom,
-  right: originalMap.style.right,
-};
-
-// Reset map function recenters the map and resets the zoom level
-function resetMap() {
-  const center = { lat: 0, lng: 0 };
-  map.setCenter(center);
-  map.setZoom(1);
-}
-
-// Creates a line between the guess and actual location on the map after user has guessed
-function createLine(lat1, lon1, lat2, lon2) {
-  const lineCoordinates = [{ lat: lat1, lng: lon1 }, { lat: lat2, lng: lon2 }];
-  const lineSymbol = {
-    path: 'M 0, -1 0,1',
-    strokeOpacity: 1,
-    scale: 4,
-  };
-  // eslint-disable-next-line no-undef
-  line = new google.maps.Polyline({
-    path: lineCoordinates,
-    strokeColor: 'purple',
-    strokeOpacity: 0,
-    icons: [{
-      icon: lineSymbol,
-      offset: '0',
-      repeat: '20px',
-    }],
-    map,
-  });
-  line.setMap(map);
-}
-
-const signOutLink = document.getElementById('signOutLink');
+/* ==========================================================================
+   Solo game loop
+   ========================================================================== */
 
 /**
- * Users have their high scores & total accumulated scores
- *  uploaded to the leaderboard at the end of the game
- *  (Requirement 3.2.2)
+ * Cleans up markers/lines from the round just played, restores the map to
+ * the game container, and either starts the next round or ends the game.
  */
+function scheduleNextRound(round, scoreAccumulated, roundDuration) {
+  setTimeout(() => {
+    scoreOverlay.style.display = 'none';
+    timer.style.display = 'block';
+
+    if (line !== undefined) {
+      line.setMap(null);
+      line = undefined;
+    }
+    if (locationMarker !== undefined) {
+      locationMarker.setMap(null);
+      locationMarker = undefined;
+    }
+    if (guessMarker !== undefined) {
+      guessMarker.setMap(null);
+      guessMarker = undefined;
+    }
+
+    returnMapToGameContainer();
+
+    if (round < MAX_ROUNDS) {
+      // eslint-disable-next-line no-use-before-define
+      playSoloGame(roundDuration, round + 1, scoreAccumulated);
+    } else {
+      // eslint-disable-next-line no-use-before-define
+      endSoloGame(scoreAccumulated);
+    }
+  }, ROUND_INTERMISSION_MS);
+}
+
+/** Displays the final score, hides gameplay UI, and wires up "Play Again". */
 function endSoloGame(scoreAccumulated) {
   updateUserScore(scoreAccumulated);
-
-  // Enable signing out
   signOutLink.classList.remove('disabled');
 
-  // Hide the timer, guess button and map and display the play again button
   timer.style.display = 'none';
   guessButton.style.display = 'none';
   scoreOverlay.style.display = 'block';
   mapDiv.style.display = 'none';
+  expandMapButton.style.display = 'none';
   distanceP.innerHTML = '';
   playAgainButton.style.display = 'block';
+  roundScoreP.innerHTML = `Game over.<br>Your score for this game is <span>${scoreAccumulated}</span>`;
 
-  // Display the user's score
-  roundScoreP.innerHTML = `Game over.<br>Your score for this game is <span style="color:purple">${scoreAccumulated}</span>`;
-
-  // Function allows user to play a new game
   function handlePlayAgain() {
     scoreOverlay.style.display = 'none';
     playAgainButton.style.display = 'none';
@@ -357,50 +459,26 @@ function endSoloGame(scoreAccumulated) {
   playAgainButton.addEventListener('touchstart', handlePlayAgain);
 }
 
-/**
- *  Solo game function
- *  (Requirement 3.3.3)
- */
+/** Plays a single round, then recurses (or ends the game) via scheduleNextRound. */
 async function playSoloGame(roundDuration, round, scoreAccumulated) {
-  // Add the event listener to the make guess button
-  // eslint-disable-next-line no-use-before-define
-  guessButton.addEventListener('click', handleGuessClick);
-
-  // Disable signing out to prevent errors
   signOutLink.classList.add('disabled');
 
-  // Display the map and panorama
   resetMap();
-  gameContainer.appendChild(originalMap);
-  originalMap.style.position = initialPosition.position;
-  originalMap.style.top = initialPosition.top;
-  originalMap.style.left = initialPosition.left;
-  originalMap.style.transform = initialPosition.transform;
-  originalMap.style.bottom = initialPosition.bottom;
-  originalMap.style.right = initialPosition.right;
-
+  returnMapToGameContainer();
   mapDiv.style.display = 'block';
   panoramaDiv.style.display = 'flex';
   scoreOverlay.style.display = 'none';
+  resetMapSize();
+  expandMapButton.style.display = 'block';
 
-  // Generate a new location
   const location = await getRandomLocation();
-
-  // Obtain a panoramic view given the location and with an initial radius of 100
   const locationData = await processSVData(location, 100);
-
-  /**
-   * Display and reset timer
-   *  (Requirement 3.3.4)
-   */
-  timer.style.display = 'block';
-  stopTimer();
-
-  // Store latitude and logitude of the actual location for placing locationMarker
   const latitude = locationData.newLat;
   const longitude = locationData.newLng;
 
-  // Add click event listener for placing guess marker & display the 'Make Guess' button
+  timer.style.display = 'block';
+  stopTimer();
+
   const mapClickListener = map.addListener('click', (e) => {
     placeGuessMarker(e.latLng);
   });
@@ -409,188 +487,72 @@ async function playSoloGame(roundDuration, round, scoreAccumulated) {
     placeGuessMarker(e.latLng);
   });
 
-  // Initialize roundScore
-  roundScore = 0;
-
-  // Create a dynamic event listener for the make guess button
-  // Function executes when make guess button is clicked
-  function handleGuessClick() {
+  /** Common teardown once a round has been decided, either by guess or timeout. */
+  function endRound() {
     stopTimer();
     // eslint-disable-next-line no-undef
     google.maps.event.removeListener(mapClickListener);
     // eslint-disable-next-line no-undef
     google.maps.event.removeListener(mapTouchListener);
+    // eslint-disable-next-line no-use-before-define
     guessButton.removeEventListener('click', handleGuessClick);
+    timer.style.display = 'none';
+    guessButton.style.display = 'none';
+    scoreOverlay.style.display = 'block';
+    resetMapSize();
+    expandMapButton.style.display = 'none';
+  }
+
+  /** Player clicked "Drop Pin" before time ran out. */
+  function handleGuessClick() {
+    endRound();
 
     const distance = haversineDistance(newLat, newLng, guessLat, guessLng);
     createLine(latitude, longitude, guessLat, guessLng);
     guessLat = undefined;
     guessLng = undefined;
-    roundScore = calculateScore(distance);
-    timer.style.display = 'none';
-    guessButton.style.display = 'none';
-    scoreOverlay.style.display = 'block';
-    // eslint-disable-next-line no-param-reassign
-    scoreAccumulated += roundScore;
-    /**
-       * Users should see their score at the end of each round/game
-       *  (Requirement 3.2.1)
-       */
-    roundScoreP.innerHTML = `Score for this round is <span style="color:purple">${roundScore}</span><br>Your overall score is <span style="color:purple">${scoreAccumulated}</span>`;
-    // Move the map to the scoreOverlay
-    scoreOverlay.appendChild(originalMap);
-    originalMap.style.position = 'absolute';
-    originalMap.style.top = '60%';
-    originalMap.style.left = '50%';
-    originalMap.style.transform = 'translate(-50%, -50%)';
 
-    // Add the locationMarker and pan to it
-    // eslint-disable-next-line no-undef
-    locationMarker = new google.maps.Marker({
-      position: location,
-      map,
-    });
-    map.panTo(locationMarker.position);
-    distanceP.innerHTML = `Guess was <span style="color:purple">${Math.round(distance)}</span> km away from the location`;
+    const roundScore = calculateScore(distance);
+    const newScoreAccumulated = scoreAccumulated + roundScore;
+    roundScoreP.innerHTML = `Score for this round is <span>${roundScore}</span><br>Your overall score is <span>${newScoreAccumulated}</span>`;
+    distanceP.innerHTML = `Guess was <span>${Math.round(distance)}</span> km away from the location`;
 
-    // After 5 second intermission between rounds, reset the page and play next round
-    setTimeout(() => {
-      scoreOverlay.style.display = 'none';
-      timer.style.display = 'block';
-      line.setMap(null);
-      line = undefined;
-      locationMarker.setMap(null);
-      locationMarker = undefined;
-      if (guessMarker !== undefined) {
-        guessMarker.setMap(null);
-        guessMarker = undefined;
-      }
-      // Reset map to initial position
-      gameContainer.appendChild(originalMap);
-      originalMap.style.position = initialPosition.position;
-      originalMap.style.top = initialPosition.top;
-      originalMap.style.left = initialPosition.left;
-      originalMap.style.transform = initialPosition.transform;
-      originalMap.style.bottom = initialPosition.bottom;
-      originalMap.style.right = initialPosition.right;
-
-      /**
-       * Each game should last for 5 rounds
-       *  (Requirement 3.3.2)
-       */
-      if (round < MAX_ROUNDS) {
-        playSoloGame(roundDuration, round + 1, scoreAccumulated);
-      } else {
-        endSoloGame(scoreAccumulated);
-      }
-    }, 5000);
+    revealActualLocation(location, '60%');
+    scheduleNextRound(round, newScoreAccumulated, roundDuration);
   }
+  guessButton.addEventListener('click', handleGuessClick);
 
   startTimer(roundDuration, () => {
-    // Callback function executes when make guess button is not clicked during the round
-    stopTimer();
-    // eslint-disable-next-line no-undef
-    google.maps.event.removeListener(mapClickListener);
-    // eslint-disable-next-line no-undef
-    google.maps.event.removeListener(mapTouchListener);
-    guessButton.removeEventListener('click', handleGuessClick);
-    timer.style.display = 'none';
-    guessButton.style.display = 'none';
-    scoreOverlay.style.display = 'block';
-    // If there is a guess marker placed but the button was not pressed, score that guess
+    endRound();
+
+    let newScoreAccumulated = scoreAccumulated;
+
     if (guessLat !== undefined && guessLng !== undefined) {
+      // A guess marker was placed, but "Drop Pin" was never clicked — score it anyway.
       const distance = haversineDistance(newLat, newLng, guessLat, guessLng);
       createLine(latitude, longitude, guessLat, guessLng);
       guessLat = undefined;
       guessLng = undefined;
-      roundScore = calculateScore(distance);
-      // eslint-disable-next-line no-param-reassign
-      scoreAccumulated += roundScore;
-      /**
-       * Users should see their score at the end of each round/game
-       *  (Requirement 3.2.1)
-       */
-      roundScoreP.innerHTML = `Score for this round is <span style="color:purple">${roundScore}</span><br>Your overall score is <span style="color:purple">${scoreAccumulated}</span>`;
-      scoreOverlay.appendChild(originalMap);
-      originalMap.style.position = 'absolute';
-      originalMap.style.top = '50%';
-      originalMap.style.left = '50%';
-      originalMap.style.transform = 'translate(-50%, -50%)';
-      // Add the locationMarker and pan to it
-      // eslint-disable-next-line no-undef
-      locationMarker = new google.maps.Marker({
-        position: location,
-        map,
-      });
-      map.panTo(locationMarker.position);
-      distanceP.innerHTML = `Guess was <span style="color:purple">${Math.round(distance)}</span> km away from the location`;
-    } else {
-      /**
-       * Users should see their score at the end of each round/game
-       *  (Requirement 3.2.1)
-       */
-      roundScoreP.innerHTML = `Guessing time ran out!<br>Your overall score is <span style="color:purple">${scoreAccumulated}</span>`;
-      scoreOverlay.appendChild(originalMap);
-      originalMap.style.position = 'absolute';
-      originalMap.style.top = '60%';
-      originalMap.style.left = '50%';
-      originalMap.style.transform = 'translate(-50%, -50%)';
-      // eslint-disable-next-line no-undef
-      locationMarker = new google.maps.Marker({
-        position: location,
-        map,
-      });
-      map.panTo(locationMarker.position);
-      distanceP.innerHTML = '';
-    }
-    // After 5 second intermission between rounds, reset the page and play next round
-    setTimeout(() => {
-      scoreOverlay.style.display = 'none';
-      timer.style.display = 'block';
-      gameContainer.appendChild(originalMap);
-      if (line !== undefined) {
-        line.setMap(null);
-        line = undefined;
-      }
-      locationMarker.setMap(null);
-      locationMarker = undefined;
-      if (guessMarker !== undefined) {
-        guessMarker.setMap(null);
-        guessMarker = undefined;
-      }
-      // Reset map to initial position
-      originalMap.style.position = initialPosition.position;
-      originalMap.style.top = initialPosition.top;
-      originalMap.style.left = initialPosition.left;
-      originalMap.style.transform = initialPosition.transform;
-      originalMap.style.bottom = initialPosition.bottom;
-      originalMap.style.right = initialPosition.right;
 
-      /**
-       * Each game should last for 5 rounds
-       *  (Requirement 3.3.2)
-       */
-      if (round < MAX_ROUNDS) {
-        playSoloGame(roundDuration, round + 1, scoreAccumulated);
-      } else {
-        endSoloGame(scoreAccumulated);
-      }
-    }, 5000);
+      const roundScore = calculateScore(distance);
+      newScoreAccumulated += roundScore;
+      roundScoreP.innerHTML = `Score for this round is <span>${roundScore}</span><br>Your overall score is <span>${newScoreAccumulated}</span>`;
+      distanceP.innerHTML = `Guess was <span>${Math.round(distance)}</span> km away from the location`;
+      revealActualLocation(location, '50%');
+    } else {
+      roundScoreP.innerHTML = `Guessing time ran out!<br>Your overall score is <span>${newScoreAccumulated}</span>`;
+      distanceP.innerHTML = '';
+      revealActualLocation(location, '60%');
+    }
+
+    scheduleNextRound(round, newScoreAccumulated, roundDuration);
   });
 }
-// Game mode selection form gameModeTypeInput holds value of submitted game type
-const gameModeTypeInput = document.getElementById('mode-type');
 
-// Get the signInForm and gameModeForm from the page
-const signInForm = document.getElementById('sign-in-form');
-const gameModeForm = document.getElementById('game-mode-form');
+/* ==========================================================================
+   Game mode selection
+   ========================================================================== */
 
-// Get the buttons in the game mode form
-const normalDiffButton = document.getElementById('normal-diff');
-const hardDiffButton = document.getElementById('hard-diff');
-const expertDiffButton = document.getElementById('expert-diff');
-
-// Event listener functions for the buttons from game mode form
 function handleNormalDiff() {
   gameModeTypeInput.value = 'normal-solo';
 }
@@ -601,9 +563,13 @@ function handleExpertDiff() {
   gameModeTypeInput.value = 'expert-solo';
 }
 
-// Game mode form submit event handler function
+const ROUND_DURATIONS = {
+  'normal-solo': 120, // 2 minutes
+  'hard-solo': 60, // 1 minute
+  'expert-solo': 30, // 30 seconds
+};
+
 function handleSubmit(event) {
-  // Removes the event listeners for each button
   function removeEventListeners() {
     normalDiffButton.removeEventListener('click', handleNormalDiff);
     hardDiffButton.removeEventListener('click', handleHardDiff);
@@ -612,168 +578,116 @@ function handleSubmit(event) {
   }
   event.preventDefault();
 
-  // Get the user selected difficulty
   const gameMode = gameModeTypeInput.value;
-
-  // Hide the game mode form
   gameModeForm.style.display = 'none';
 
-  let roundDuration;
-  // Determine round duration for the solo game mode & handle case for multiplayer modes selection
-  switch (gameMode) {
-    case 'normal-solo':
-      /**
-       * Normal has 2 minutes to guess
-       *  (Requirement 3.4.1)
-       */
-      roundDuration = 120;
-      playSoloGame(roundDuration, 1, 0);
-      break;
-    case 'hard-solo':
-      /**
-       * Hard has 1 minute to guess
-       *  (Requirement 3.4.2)
-       */
-      roundDuration = 60;
-      playSoloGame(roundDuration, 1, 0);
-      break;
-    case 'expert-solo':
-      /**
-       * Expert has 30 seconds to guess
-       *  (Requirement 3.4.3)
-       */
-      roundDuration = 30;
-      playSoloGame(roundDuration, 1, 0);
-      break;
-    default:
-      break;
+  const roundDuration = ROUND_DURATIONS[gameMode];
+  if (roundDuration !== undefined) {
+    playSoloGame(roundDuration, 1, 0);
   }
-  // Remove the event listeners to prevent duplicates from being created
+
   removeEventListeners();
 }
 
-/**
-  * Get user selected difficulty level
-  *  (Requirement 3.3.1)
-  */
+/** Shows the difficulty-selection form and wires up its buttons. */
 function getGamemode() {
-  // Hide auth container and display the game mode selection form
   signInForm.style.display = 'none';
   gameModeForm.style.display = 'block';
 
-  // Hide the map, panorama, and play again button
   mapDiv.style.display = 'none';
   panoramaDiv.style.display = 'none';
   playAgainButton.style.display = 'none';
+  expandMapButton.style.display = 'none';
 
-  // Add the click event listeners to the buttons
   normalDiffButton.addEventListener('click', handleNormalDiff);
   hardDiffButton.addEventListener('click', handleHardDiff);
   expertDiffButton.addEventListener('click', handleExpertDiff);
-
-  // Add submit event listener for gamemode selection form
   gameModeForm.addEventListener('submit', handleSubmit);
 }
 
-/**
- * Users should be authenticated by registering or signing in
- *  (Requirement 3.1.2)
- */
-// Handle submit event from signInForm
+/* ==========================================================================
+   Authentication
+   ========================================================================== */
+
+document.getElementById('sign-in-button').addEventListener('click', () => {
+  submitTypeInput.value = 'sign-in';
+});
+document.getElementById('register-button').addEventListener('click', () => {
+  submitTypeInput.value = 'register';
+});
+
 signInForm.addEventListener('submit', (event) => {
-  // Preventing page refresh
   event.preventDefault();
-  // Get the email and password input fields
   const emailInput = document.getElementById('email');
   const passwordInput = document.getElementById('password');
 
-  // Case of sign-in being pressed
   if (submitTypeInput.value === 'sign-in') {
     signInWithEmailAndPassword(auth, emailInput.value, passwordInput.value)
       .then((userCredential) => {
-        // Signed in user
-        const { user } = userCredential;
-        uid = user.uid;
+        uid = userCredential.user.uid;
         auth.uid = uid;
         signOutLink.style.display = 'block';
-
-        // Get user entered gamemode
         getGamemode();
       })
       .catch((error) => {
-        const errorMessage = error.message;
         // eslint-disable-next-line no-console
-        console.error(errorMessage);
+        console.error(error.message);
       });
-
-  /**
-   * User should be uniquely identifiable
-   *  (Requirement 3.1.1)
-   */
-  // Register button was pressed
   } else if (submitTypeInput.value === 'register') {
     createUserWithEmailAndPassword(auth, emailInput.value, passwordInput.value)
       .then((userCredential) => {
-        // Newly registered user signed up
         const { user } = userCredential;
         uid = user.uid;
         auth.uid = uid;
         signOutLink.style.display = 'block';
-        // Set user email
+
         set(ref(db, `leaderboard/${user.uid}/email/`), emailInput.value);
-        // Initialize user topScore and accumulatedScore
         set(ref(db, `leaderboard/${user.uid}/topScore/`), 0);
         set(ref(db, `leaderboard/${user.uid}/accumulatedScore/`), 0);
 
-        // Get user entered gamemode
         getGamemode();
       })
       .catch((error) => {
-        const errorMessage = error.message;
         // eslint-disable-next-line no-console
-        console.error(errorMessage);
+        console.error(error.message);
       });
   }
 });
 
-// Leaderboard link in navbar
-const leaderboardLink = document.getElementById('leaderboardLink');
+function handleSignOut() {
+  auth.signOut();
+  uid = undefined;
 
-// Leaderboard section
-const leaderboardSection = document.getElementById('leaderboardSection');
+  normalDiffButton.removeEventListener('click', handleNormalDiff);
+  hardDiffButton.removeEventListener('click', handleHardDiff);
+  expertDiffButton.removeEventListener('click', handleExpertDiff);
+  gameModeForm.removeEventListener('submit', handleSubmit);
 
-// About section
-const aboutSection = document.getElementById('aboutSection');
+  gameModeForm.style.display = 'none';
+  mapDiv.style.display = 'none';
+  panoramaDiv.style.display = 'none';
+  expandMapButton.style.display = 'none';
+  signOutLink.style.display = 'none';
+  signInForm.style.display = 'block';
+}
+signOutLink.addEventListener('click', handleSignOut);
 
-// About link in navbar
-const aboutLink = document.getElementById('aboutLink');
+/* ==========================================================================
+   Leaderboard
+   ========================================================================== */
 
-// Project title link in navbar
-const projectTitleLink = document.getElementById('projectTitle');
-
-/**
- * A leaderboard should be provided for users to check their scores, once authenticated
- *  (Requirements 3.5.1 & 3.5.2)
- */
-// Populate's the leaderboard in decreasing order
 async function populateLeaderboard() {
-  // Get the leaderboard tables
   const topScoresTable = document.querySelector('#topScoresLeaderboard tbody');
   const accumulatedScoresTable = document.querySelector('#accumulatedScoresLeaderboard tbody');
 
-  // If user is not authenticated, clear the leaderboard and return
   if (!uid) {
     topScoresTable.innerHTML = '';
     accumulatedScoresTable.innerHTML = '';
     return;
   }
 
-  // Get the reference to the database
-  const leaderboardRef = ref(db, 'leaderboard');
-
   try {
-    // Get data from the database and store in leaderboardData array
-    const snapshot = await get(leaderboardRef);
+    const snapshot = await get(ref(db, 'leaderboard'));
     const leaderboardData = [];
     snapshot.forEach((childSnapshot) => {
       const userId = childSnapshot.key;
@@ -783,30 +697,22 @@ async function populateLeaderboard() {
       });
     });
 
-    // Copy & sort the leaderboardData array for topScores and accumulatedScores in decreasing order
     const topScoreSortedData = [...leaderboardData].sort((a, b) => b.topScore - a.topScore);
     const accumulatedScoreSortedData = [...leaderboardData].sort(
       (a, b) => b.accumulatedScore - a.accumulatedScore,
     );
 
-    // Reset the leaderboards
     topScoresTable.innerHTML = '';
     accumulatedScoresTable.innerHTML = '';
 
-    // Append to the topScoresLeaderboard with the sorted scores
-    let count = 1;
-    topScoreSortedData.forEach(({ email, topScore }) => {
-      const topScoreRow = `<tr><td>${count}</td><td>${email}</td><td>${topScore}</td></tr>`;
-      topScoresTable.insertAdjacentHTML('beforeend', topScoreRow);
-      count += 1;
+    topScoreSortedData.forEach(({ email, topScore }, index) => {
+      const row = `<tr><td>${index + 1}</td><td>${email}</td><td>${topScore}</td></tr>`;
+      topScoresTable.insertAdjacentHTML('beforeend', row);
     });
 
-    // Append to the accumulatedScoresLeaderboard with the sorted scores
-    count = 1;
-    accumulatedScoreSortedData.forEach(({ email, accumulatedScore }) => {
-      const accumulatedScoreRow = `<tr><td>${count}</td><td>${email}</td><td>${accumulatedScore}</td></tr>`;
-      accumulatedScoresTable.insertAdjacentHTML('beforeend', accumulatedScoreRow);
-      count += 1;
+    accumulatedScoreSortedData.forEach(({ email, accumulatedScore }, index) => {
+      const row = `<tr><td>${index + 1}</td><td>${email}</td><td>${accumulatedScore}</td></tr>`;
+      accumulatedScoresTable.insertAdjacentHTML('beforeend', row);
     });
   } catch (error) {
     // eslint-disable-next-line no-console
@@ -814,61 +720,30 @@ async function populateLeaderboard() {
   }
 }
 
-// Hide leaderboard/about section when project title is clicked
+/* ==========================================================================
+   Top-level navigation (leaderboard / about panels)
+   ========================================================================== */
+
 projectTitleLink.addEventListener('click', () => {
+  leaderboardSection.style.display = 'none';
+  aboutSection.style.display = 'none';
+});
+
+leaderboardLink.addEventListener('click', () => {
   if (leaderboardSection.style.display === 'block') {
     leaderboardSection.style.display = 'none';
+    return;
   }
+  aboutSection.style.display = 'none';
+  leaderboardSection.style.display = 'block';
+  populateLeaderboard();
+});
+
+aboutLink.addEventListener('click', () => {
   if (aboutSection.style.display === 'block') {
     aboutSection.style.display = 'none';
+    return;
   }
+  leaderboardSection.style.display = 'none';
+  aboutSection.style.display = 'block';
 });
-
-// Show leaderboard and populate, if authenticated, when leaderboard nav link is clicked
-leaderboardLink.addEventListener('click', () => {
-  if (leaderboardSection.style.display === 'none') {
-    if (aboutSection.style.display === 'block') {
-      aboutSection.style.display = 'none';
-    }
-    leaderboardSection.style.display = 'block';
-    populateLeaderboard();
-  } else {
-    leaderboardSection.style.display = 'none';
-  }
-});
-
-// Shows the about section and hides it if it's already displayed.
-aboutLink.addEventListener('click', () => {
-  if (aboutSection.style.display === 'none') {
-    if (leaderboardSection.style.display === 'block') {
-      leaderboardSection.style.display = 'none';
-    }
-    aboutSection.style.display = 'block';
-  } else {
-    aboutSection.style.display = 'none';
-  }
-});
-
-/**
- * Users should be able to sign out
- *  (Requirement 3.1.3)
- */
-function handleSignOut() {
-  // Sign out the user
-  auth.signOut();
-  uid = undefined;
-
-  // Remove event listeners to prevent duplicates from being created
-  normalDiffButton.removeEventListener('click', handleNormalDiff);
-  hardDiffButton.removeEventListener('click', handleHardDiff);
-  expertDiffButton.removeEventListener('click', handleExpertDiff);
-  gameModeForm.removeEventListener('submit', handleSubmit);
-
-  // Clear other pages and display the authentication page
-  gameModeForm.style.display = 'none';
-  mapDiv.style.display = 'none';
-  panoramaDiv.style.display = 'none';
-  signOutLink.style.display = 'none';
-  signInForm.style.display = 'block';
-}
-signOutLink.addEventListener('click', handleSignOut);

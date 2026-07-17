@@ -260,8 +260,14 @@ function createLine(lat1, lon1, lat2, lon2) {
  * Moves the guessing map into the score overlay, drops a marker on the
  * actual location, and pans to it. Used at the end of every round,
  * regardless of whether the player guessed in time.
+ *
+ * Takes the resolved panorama coordinates (not the original randomly
+ * sampled point) so the marker lines up with the line drawn by
+ * createLine(), which is also based on the resolved coordinates —
+ * Street View can snap to a panorama a short distance from the
+ * original sample point.
  */
-function revealActualLocation(location, topPercent) {
+function revealActualLocation(actualLat, actualLng, topPercent) {
   scoreOverlay.appendChild(originalMap);
   originalMap.style.position = 'absolute';
   originalMap.style.top = topPercent;
@@ -269,7 +275,7 @@ function revealActualLocation(location, topPercent) {
   originalMap.style.transform = 'translate(-50%, -50%)';
 
   // eslint-disable-next-line no-undef
-  locationMarker = new google.maps.Marker({ position: location, map });
+  locationMarker = new google.maps.Marker({ position: { lat: actualLat, lng: actualLng }, map });
   map.panTo(locationMarker.position);
 }
 
@@ -517,7 +523,7 @@ async function playSoloGame(roundDuration, round, scoreAccumulated) {
     roundScoreP.innerHTML = `Score for this round is <span>${roundScore}</span><br>Your overall score is <span>${newScoreAccumulated}</span>`;
     distanceP.innerHTML = `Guess was <span>${Math.round(distance)}</span> km away from the location`;
 
-    revealActualLocation(location, '60%');
+    revealActualLocation(latitude, longitude, '60%');
     scheduleNextRound(round, newScoreAccumulated, roundDuration);
   }
   guessButton.addEventListener('click', handleGuessClick);
@@ -538,11 +544,11 @@ async function playSoloGame(roundDuration, round, scoreAccumulated) {
       newScoreAccumulated += roundScore;
       roundScoreP.innerHTML = `Score for this round is <span>${roundScore}</span><br>Your overall score is <span>${newScoreAccumulated}</span>`;
       distanceP.innerHTML = `Guess was <span>${Math.round(distance)}</span> km away from the location`;
-      revealActualLocation(location, '50%');
+      revealActualLocation(latitude, longitude, '50%');
     } else {
       roundScoreP.innerHTML = `Guessing time ran out!<br>Your overall score is <span>${newScoreAccumulated}</span>`;
       distanceP.innerHTML = '';
-      revealActualLocation(location, '60%');
+      revealActualLocation(latitude, longitude, '60%');
     }
 
     scheduleNextRound(round, newScoreAccumulated, roundDuration);
